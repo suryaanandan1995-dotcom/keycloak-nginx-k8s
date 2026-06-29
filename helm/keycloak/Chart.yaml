@@ -1,0 +1,24 @@
+apiVersion: v2
+name: keycloak-sso
+description: >-
+  Values overlay for the Bitnami Keycloak chart, deploying Keycloak as the
+  OIDC Identity Provider for Kubernetes SSO, including a demo realm + client
+  imported on first boot.
+type: application
+version: 0.1.0
+appVersion: "24.0"
+keywords:
+  - keycloak
+  - oidc
+  - sso
+  - identity-provider
+home: https://github.com/suryaanandan1995-dotcom/keycloak-nginx-k8s
+sources:
+  - https://github.com/suryaanandan1995-dotcom/keycloak-nginx-k8s
+maintainers:
+  - name: Surya
+    email: suryaanandan1995@gmail.com
+dependencies:
+  - name: keycloak
+    version: "21.x.x"
+    repository: https://charts.bitnami.com/bitnami

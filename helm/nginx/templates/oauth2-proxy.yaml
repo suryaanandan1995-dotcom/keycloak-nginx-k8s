@@ -1,0 +1,131 @@
+{{- $op := .Values.oauth2Proxy -}}
+# ---------------------------------------------------------------------------
+# oauth2-proxy: the OIDC relying party that NGINX delegates auth to via the
+# `auth_request` (auth-url / auth-signin) ingress annotations.
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $op.serviceName }}
+  labels:
+    app.kubernetes.io/name: oauth2-proxy
+    app.kubernetes.io/component: edge-auth
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  replicas: {{ $op.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: oauth2-proxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: oauth2-proxy
+        app.kubernetes.io/component: edge-auth
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 2000
+        fsGroup: 2000
+      containers:
+        - name: oauth2-proxy
+          image: {{ $op.image | quote }}
+          args:
+            - --provider=oidc
+            - --oidc-issuer-url={{ $op.oidc.issuerUrl }}
+            - --client-id={{ $op.oidc.clientId }}
+            - --redirect-url=https://{{ $op.externalHost }}/oauth2/callback
+            - --email-domain={{ $op.emailDomains }}
+            - --scope=openid profile email
+            - --cookie-name={{ $op.cookie.name }}
+            - --cookie-domain={{ $op.cookie.domain }}
+            - --cookie-secure={{ $op.cookie.secure }}
+            - --http-address=0.0.0.0:{{ $op.servicePort }}
+            - --reverse-proxy=true
+            - --set-xauthrequest=true
+            - --pass-access-token=true
+            - --skip-provider-button=false
+            - --whitelist-domain=.example.com
+          env:
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $op.oidc.existingSecret }}
+                  key: client-secret
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $op.oidc.existingSecret }}
+                  key: cookie-secret
+          ports:
+            - name: http
+              containerPort: {{ $op.servicePort }}
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $op.serviceName }}
+  labels:
+    app.kubernetes.io/name: oauth2-proxy
+    app.kubernetes.io/component: edge-auth
+spec:
+  selector:
+    app.kubernetes.io/name: oauth2-proxy
+  ports:
+    - name: http
+      port: {{ $op.servicePort }}
+      targetPort: http
+---
+# Public ingress exposing oauth2-proxy's /oauth2/* endpoints (sign-in/callback)
+# at the auth host. This is what the browser is redirected to on sign-in.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $op.serviceName }}
+  labels:
+    app.kubernetes.io/name: oauth2-proxy
+    app.kubernetes.io/component: edge-auth
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - {{ $op.externalHost }}
+      secretName: oauth2-proxy-tls
+  rules:
+    - host: {{ $op.externalHost }}
+      http:
+        paths:
+          - path: /oauth2
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $op.serviceName }}
+                port:
+                  number: {{ $op.servicePort }}

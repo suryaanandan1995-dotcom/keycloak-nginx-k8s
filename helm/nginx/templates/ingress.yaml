@@ -1,0 +1,54 @@
+{{- if .Values.protectedApp.enabled }}
+{{- $app := .Values.protectedApp -}}
+{{- $op := .Values.oauth2Proxy -}}
+# ---------------------------------------------------------------------------
+# Protected application ingress.
+#
+# The auth-url annotation makes NGINX fire an internal `auth_request` to
+# oauth2-proxy on every request. If the session is missing/expired, NGINX
+# returns the auth-signin redirect, sending the browser to oauth2-proxy's
+# /oauth2/start, which in turn kicks off the Keycloak OIDC login.
+#
+# On success, the identity headers from oauth2-proxy are copied onto the
+# upstream request so the app can read the authenticated user (without doing
+# any auth itself).
+# ---------------------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: protected-app
+  labels:
+    app.kubernetes.io/name: protected-app
+    app.kubernetes.io/component: workload
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+  annotations:
+    # Internal sub-request endpoint that decides allow/deny.
+    nginx.ingress.kubernetes.io/auth-url: "https://{{ $op.externalHost }}/oauth2/auth"
+    # Browser redirect target when unauthenticated; rd carries the original URL.
+    nginx.ingress.kubernetes.io/auth-signin: "https://{{ $op.externalHost }}/oauth2/start?rd=$escaped_request_uri"
+    # Copy identity info from oauth2-proxy's auth response onto the upstream.
+    nginx.ingress.kubernetes.io/auth-response-headers: "X-Auth-Request-User, X-Auth-Request-Email, X-Auth-Request-Groups, Authorization"
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
+    {{- range $k, $v := $app.annotations }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+spec:
+  ingressClassName: {{ $app.ingressClassName }}
+  {{- if $app.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ $app.host }}
+      secretName: {{ $app.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ $app.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $app.serviceName }}
+                port:
+                  number: {{ $app.servicePort }}
+{{- end }}

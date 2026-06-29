@@ -1,0 +1,71 @@
+# ---------------------------------------------------------------------------
+# Values overlay for the ingress-nginx subchart + this chart's oauth2-proxy
+# and protected ingress.
+# ---------------------------------------------------------------------------
+
+# --- ingress-nginx subchart -------------------------------------------------
+# Passed straight through to https://github.com/kubernetes/ingress-nginx.
+ingress-nginx:
+  controller:
+    ingressClassResource:
+      name: nginx
+      default: false
+    replicaCount: 2
+    service:
+      type: LoadBalancer
+    config:
+      # Required so the external auth (auth_request) cookies survive redirects.
+      use-forwarded-headers: "true"
+      proxy-buffer-size: "16k"
+    metrics:
+      enabled: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+
+# ---------------------------------------------------------------------------
+# Values consumed by THIS chart's own templates (oauth2-proxy + ingress).
+# ---------------------------------------------------------------------------
+oauth2Proxy:
+  image: quay.io/oauth2-proxy/oauth2-proxy:v7.6.0
+  replicaCount: 2
+
+  # Internal Service host:port that NGINX `auth-url` points at.
+  serviceName: oauth2-proxy
+  servicePort: 4180
+
+  # Public host where oauth2-proxy serves /oauth2/* (sign-in, callback).
+  externalHost: auth.example.com
+
+  # --- OIDC provider (Keycloak) --------------------------------------------
+  oidc:
+    # Issuer URL = https://<keycloak-host>/realms/<realm>
+    issuerUrl: https://keycloak.example.com/realms/demo
+    clientId: oauth2-proxy
+    # client-secret and cookie-secret come from the `oauth2-proxy` Secret
+    # (created in README step 5) — never inlined here.
+    existingSecret: oauth2-proxy
+
+  # Comma-separated email domains permitted to sign in ("*" = any).
+  emailDomains: "*"
+
+  # Cookie settings.
+  cookie:
+    name: _oauth2_proxy
+    secure: true
+    domain: .example.com
+
+# --- Protected application ingress -----------------------------------------
+protectedApp:
+  enabled: true
+  host: app.example.com
+  ingressClassName: nginx
+  # Kubernetes Service the ingress routes to once auth succeeds.
+  serviceName: sample-app
+  servicePort: 80
+  tls:
+    enabled: true
+    secretName: app-tls
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod

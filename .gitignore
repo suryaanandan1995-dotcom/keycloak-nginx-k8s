@@ -1,0 +1,26 @@
+# Helm dependencies & packaged charts
+charts/
+**/charts/
+*.tgz
+Chart.lock
+
+# Secrets & local env
+*.secret
+*.secret.yaml
+.env
+.env.*
+secrets/
+*.key
+*.pem
+
+# Kubeconfig
+kubeconfig
+*.kubeconfig
+.kube/
+
+# Editor / OS cruft
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
